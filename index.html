@@ -328,11 +328,11 @@
 
       <!-- TOOLBAR TAMPILAN & SISWA -->
       <div class="mt-2.5 pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
-          <button id="btnModeTable" onclick="setViewMode('table')" class="px-2.5 py-1 rounded-md text-xs font-bold bg-white text-slate-900 shadow-sm">
+        <div class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-lg border border-slate-200">
+          <button id="btnModeTable" onclick="setViewMode('table')" class="px-3 py-1 rounded-md text-xs font-bold bg-blue-600 text-white shadow-sm ring-2 ring-blue-300 transition">
             📊 Tabel
           </button>
-          <button id="btnModeCard" onclick="setViewMode('card')" class="px-2.5 py-1 rounded-md text-xs font-bold text-slate-600">
+          <button id="btnModeCard" onclick="setViewMode('card')" class="px-3 py-1 rounded-md text-xs font-bold bg-purple-100 text-purple-800 hover:bg-purple-200 transition">
             📱 Kartu HP
           </button>
         </div>
@@ -1359,11 +1359,11 @@
   function setViewMode(mode) {
     appState.viewMode = mode;
     document.getElementById("btnModeTable").className = mode === "table"
-      ? "px-2.5 py-1 rounded-md text-xs font-bold bg-white text-slate-900 shadow-sm"
-      : "px-2.5 py-1 rounded-md text-xs font-bold text-slate-600";
+      ? "px-3 py-1 rounded-md text-xs font-bold bg-blue-600 text-white shadow-sm ring-2 ring-blue-300 transition"
+      : "px-3 py-1 rounded-md text-xs font-bold bg-blue-100 text-blue-800 hover:bg-blue-200 transition";
     document.getElementById("btnModeCard").className = mode === "card"
-      ? "px-2.5 py-1 rounded-md text-xs font-bold bg-white text-slate-900 shadow-sm"
-      : "px-2.5 py-1 rounded-md text-xs font-bold text-slate-600";
+      ? "px-3 py-1 rounded-md text-xs font-bold bg-purple-600 text-white shadow-sm ring-2 ring-purple-300 transition"
+      : "px-3 py-1 rounded-md text-xs font-bold bg-purple-100 text-purple-800 hover:bg-purple-200 transition";
     renderActiveView();
   }
 
