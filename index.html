@@ -41,12 +41,14 @@
     table.grade-table thead tr:first-child th {
       position: sticky;
       top: 0;
+      height: 36px;
       z-index: 20;
       border-top: none;
     }
     table.grade-table thead tr:nth-child(2) th {
       position: sticky;
-      top: 40px;
+      top: 36px;
+      height: 28px;
       z-index: 20;
     }
     .sticky-col-no {
@@ -789,10 +791,16 @@
           appState.teachers = deduplicateTeachers(data.teachers);
           if (!appState.activeTeacherId || !appState.teachers.find(t => t.id === appState.activeTeacherId)) {
             appState.activeTeacherId = appState.teachers[0].id;
-            const firstAssign = appState.teachers[0].assignments?.[0];
-            if (firstAssign) {
-              appState.activeClassName = firstAssign.className;
-              appState.activeSubject = firstAssign.subject;
+          }
+          const curT = appState.teachers.find(t => t.id === appState.activeTeacherId) || appState.teachers[0];
+          if (curT && curT.assignments && curT.assignments.length > 0) {
+            const validAssign = curT.assignments.some(a =>
+              normalizeClass(a.className) === normalizeClass(appState.activeClassName) &&
+              normalizeSubject(a.subject) === normalizeSubject(appState.activeSubject)
+            );
+            if (!validAssign) {
+              appState.activeClassName = curT.assignments[0].className;
+              appState.activeSubject = curT.assignments[0].subject;
             }
           }
         }
@@ -944,14 +952,54 @@
     return out;
   }
 
+  function expandCombinedAssignments(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    const expanded = [];
+    rawList.forEach(a => {
+      const subj = cleanSpaces(a?.subject);
+      const cls = cleanSpaces(a?.className);
+      if (!subj && !cls) return;
+
+      // Pola 1: className berisi daftar "MAPEL (KELAS), MAPEL (KELAS)" seperti "TIK (IX A), PAI (IX B)"
+      const parenRegex = /([^,()]+?)\s*\(([^()]+)\)/g;
+      let match;
+      let foundParen = false;
+      while ((match = parenRegex.exec(cls)) !== null) {
+        foundParen = true;
+        const pSubj = cleanSpaces(match[1]);
+        const pCls = cleanSpaces(match[2]);
+        if (pSubj && pCls) expanded.push({ subject: pSubj, className: pCls });
+      }
+      if (foundParen) return;
+
+      // Pola 2: subject berisi daftar "MAPEL (KELAS), MAPEL (KELAS)"
+      parenRegex.lastIndex = 0;
+      while ((match = parenRegex.exec(subj)) !== null) {
+        foundParen = true;
+        const pSubj = cleanSpaces(match[1]);
+        const pCls = cleanSpaces(match[2]);
+        if (pSubj && pCls) expanded.push({ subject: pSubj, className: pCls });
+      }
+      if (foundParen) return;
+
+      // Pola 3: Normal (subject = "TIK", className = "IX A" atau "IX A, IX B")
+      if (subj && cls) {
+        cls.split(",").map(c => cleanSpaces(c)).filter(Boolean).forEach(c => {
+          expanded.push({ subject: subj, className: c });
+        });
+      }
+    });
+    return deduplicateAssignments(expanded);
+  }
+
   function deduplicateTeachers(list) {
     if (!Array.isArray(list)) return [];
     const map = new Map();
     list.forEach(t => {
       const name = cleanSpaces(t?.name);
-      if (!name) return;
+      if (!name || name.toLowerCase() === "nama guru") return;
       const key = normalizePersonName(name);
-      const assigns = deduplicateAssignments(t?.assignments || []);
+      const assigns = expandCombinedAssignments(t?.assignments || []);
       if (!map.has(key)) {
         map.set(key, {
           id: t.id || ("guru_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6)),
