@@ -218,11 +218,15 @@
     <div class="bg-slate-800 border-t border-slate-700 px-3 py-2">
       <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
         <div class="flex items-center gap-2 flex-wrap">
-          <button onclick="openModal('modalTeacher')" class="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-200 hover:bg-amber-500/30 font-semibold flex items-center gap-1.5">
-            <span>👤</span>
-            <span id="activeTeacherLabel">Pilih / Tambah Guru</span>
-            <span class="text-[10px] opacity-80">▼</span>
-          </button>
+          <div class="flex items-center gap-1">
+            <select id="quickTeacherSelect" onchange="switchTeacher(this.value)" class="hidden px-2 py-1 rounded-lg bg-amber-500 text-slate-950 font-extrabold text-xs outline-none cursor-pointer">
+            </select>
+            <button onclick="openModal('modalTeacher')" id="btnTeacherModalTrigger" class="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-200 hover:bg-amber-500/30 font-semibold flex items-center gap-1.5">
+              <span>👤</span>
+              <span id="activeTeacherLabel">Pilih / Tambah Guru</span>
+              <span class="text-[10px] opacity-80">▼</span>
+            </button>
+          </div>
 
           <div class="flex items-center gap-1 bg-slate-900/70 px-2 py-1 rounded-lg border border-slate-700">
             <span class="text-slate-400">TA:</span>
@@ -470,6 +474,7 @@
               class="px-2.5 py-1.5 border border-slate-300 rounded-lg font-semibold outline-none" />
             <select id="newUserRole" class="px-2.5 py-1.5 border border-slate-300 rounded-lg font-bold bg-white outline-none">
               <option value="GURU">GURU</option>
+              <option value="PANITIA">PANITIA</option>
               <option value="ADMIN">ADMIN</option>
             </select>
           </div>
@@ -587,6 +592,14 @@
     return appState.currentUser && String(appState.currentUser.role || "").toUpperCase() === "ADMIN";
   }
 
+  function isPanitia() {
+    return appState.currentUser && String(appState.currentUser.role || "").toUpperCase() === "PANITIA";
+  }
+
+  function canAccessAllTeachers() {
+    return isAdmin() || isPanitia();
+  }
+
   function updateAuthUI() {
     const overlay = document.getElementById("loginOverlay");
     if (!appState.currentUser) {
@@ -598,11 +611,16 @@
 
     overlay.classList.add("hidden");
     const adminMode = isAdmin();
-    document.getElementById("roleBadge").textContent = adminMode ? "ADMIN" : "GURU";
+    const panitiaMode = isPanitia();
+    const roleLabel = adminMode ? "ADMIN" : (panitiaMode ? "PANITIA" : "GURU");
+    document.getElementById("roleBadge").textContent = roleLabel;
     document.getElementById("roleBadge").className = adminMode
       ? "px-2 py-1 rounded-lg bg-amber-500 text-slate-950 font-extrabold uppercase text-[10px]"
-      : "px-2 py-1 rounded-lg bg-slate-700 text-slate-200 font-bold uppercase text-[10px]";
+      : (panitiaMode
+          ? "px-2 py-1 rounded-lg bg-sky-500 text-slate-950 font-extrabold uppercase text-[10px]"
+          : "px-2 py-1 rounded-lg bg-slate-700 text-slate-200 font-bold uppercase text-[10px]");
 
+    // Hanya ADMIN yang bisa buka Pengguna, Webhook, dan MASTER_SISWA
     document.getElementById("btnAdminUsers").classList.toggle("hidden", !adminMode);
     document.getElementById("btnAdminSync").classList.toggle("hidden", !adminMode);
     document.getElementById("btnMasterSiswa").classList.toggle("hidden", !adminMode);
@@ -617,7 +635,7 @@
     const uName = cleanSpaces(appState.currentUser.nama);
     if (!uName) return;
 
-    if (!isAdmin()) {
+    if (!canAccessAllTeachers()) {
       let teacher = appState.teachers.find(t => normalizePersonName(t.name) === normalizePersonName(uName));
       if (!teacher) {
         teacher = { id: "guru_" + appState.currentUser.userId, name: uName, assignments: [] };
@@ -884,7 +902,7 @@
           nama,
           email: cleanSpaces(u?.email || ""),
           password: String(u?.password || "guru").trim(),
-          role: String(u?.role || "GURU").trim().toUpperCase() === "ADMIN" ? "ADMIN" : "GURU",
+          role: ["ADMIN", "PANITIA"].includes(String(u?.role || "GURU").trim().toUpperCase()) ? String(u.role).trim().toUpperCase() : "GURU",
           status: String(u?.status || "AKTIF").trim().toUpperCase() === "NONAKTIF" ? "NONAKTIF" : "AKTIF"
         });
       }
@@ -1079,10 +1097,21 @@
   function renderAssignmentTabs() {
     const subjSel = document.getElementById("selectAssignedSubject");
     const clsSel = document.getElementById("selectAssignedClass");
+    const quickSel = document.getElementById("quickTeacherSelect");
     const teacher = getActiveTeacher();
-    document.getElementById("activeTeacherLabel").textContent = teacher
-      ? teacher.name
-      : (appState.currentUser?.nama || "Pilih / Tambah Guru");
+
+    if (canAccessAllTeachers() && appState.teachers.length > 0) {
+      quickSel.classList.remove("hidden");
+      quickSel.innerHTML = appState.teachers.map(t =>
+        `<option value="${escapeHtml(t.id)}" ${t.id === appState.activeTeacherId ? "selected" : ""}>👤 ${escapeHtml(t.name)}</option>`
+      ).join("");
+      document.getElementById("activeTeacherLabel").textContent = "Kelola Ampuan";
+    } else {
+      quickSel.classList.add("hidden");
+      document.getElementById("activeTeacherLabel").textContent = teacher
+        ? teacher.name
+        : (appState.currentUser?.nama || "Pilih / Tambah Guru");
+    }
 
     const assignments = (teacher && Array.isArray(teacher.assignments)) ? teacher.assignments : [];
 
@@ -1600,7 +1629,7 @@
   function renderTeacherModal() {
     const listEl = document.getElementById("savedTeachersList");
     const nameInput = document.getElementById("formTeacherName");
-    const adminMode = isAdmin();
+    const adminMode = canAccessAllTeachers();
 
     if (!adminMode) {
       listEl.innerHTML = `<span class="text-slate-500 italic">Anda masuk sebagai <b>${escapeHtml(appState.currentUser?.nama || "")}</b>.</span>`;
@@ -1681,7 +1710,7 @@
   }
 
   function switchTeacher(id) {
-    if (!isAdmin()) return;
+    if (!canAccessAllTeachers()) return;
     appState.activeTeacherId = id;
     const t = getActiveTeacher();
     if (t && t.assignments && t.assignments.length > 0) {
@@ -1695,7 +1724,7 @@
   }
 
   function saveTeacherProfile() {
-    const name = isAdmin()
+    const name = canAccessAllTeachers()
       ? cleanSpaces(document.getElementById("formTeacherName").value)
       : cleanSpaces(appState.currentUser?.nama || document.getElementById("formTeacherName").value);
 
@@ -1799,7 +1828,10 @@
           <td class="py-2 px-2.5 font-semibold text-slate-800">${escapeHtml(u.nama)}</td>
           <td class="py-2 px-2.5 font-mono text-slate-600">${escapeHtml(u.password)}</td>
           <td class="py-2 px-2.5">
-            <span class="px-2 py-0.5 rounded font-bold text-[10px] ${u.role === "ADMIN" ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-700"}">
+            <span class="px-2 py-0.5 rounded font-bold text-[10px] ${
+              u.role === "ADMIN" ? "bg-amber-100 text-amber-800" :
+              (u.role === "PANITIA" ? "bg-sky-100 text-sky-800" : "bg-slate-100 text-slate-700")
+            }">
               ${escapeHtml(u.role)}
             </span>
           </td>
@@ -1809,6 +1841,10 @@
             </span>
           </td>
           <td class="py-2 px-2.5 text-center space-x-1">
+            <button onclick="adminFillEditUser(${idx})"
+              class="px-2 py-1 rounded-lg font-bold text-[11px] bg-slate-200 hover:bg-slate-300 text-slate-800">
+              Edit
+            </button>
             <button onclick="adminToggleUserStatus(${idx})" ${isSelf ? "disabled" : ""}
               class="px-2.5 py-1 rounded-lg font-bold text-[11px] ${
                 isSelf ? "bg-slate-100 text-slate-400 cursor-not-allowed" :
@@ -1820,6 +1856,16 @@
         </tr>
       `;
     }).join("");
+  }
+
+  function adminFillEditUser(idx) {
+    if (!isAdmin()) return;
+    const u = appState.users[idx];
+    if (!u) return;
+    document.getElementById("newUserId").value = u.userId;
+    document.getElementById("newUserNama").value = u.nama;
+    document.getElementById("newUserPass").value = u.password;
+    document.getElementById("newUserRole").value = ["ADMIN", "PANITIA"].includes(u.role) ? u.role : "GURU";
   }
 
   async function adminToggleUserStatus(idx) {
@@ -1841,7 +1887,8 @@
     const userId = cleanSpaces(document.getElementById("newUserId").value).toLowerCase();
     const nama = cleanSpaces(document.getElementById("newUserNama").value);
     const password = String(document.getElementById("newUserPass").value || "").trim();
-    const role = document.getElementById("newUserRole").value === "ADMIN" ? "ADMIN" : "GURU";
+    const rawRole = document.getElementById("newUserRole").value;
+    const role = ["ADMIN", "PANITIA"].includes(rawRole) ? rawRole : "GURU";
 
     if (!userId || !nama || !password) {
       showToast("USER_ID, Nama, dan Password wajib diisi.", true);
