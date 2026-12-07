@@ -580,9 +580,9 @@
   function normalizeClass(str) {
     return String(str || "")
       .toUpperCase()
-      .replace(/VII/g, "7")
-      .replace(/VIII/g, "8")
-      .replace(/IX/g, "9")
+      .replace(/\bVII\b/g, "7")
+      .replace(/\bVIII\b/g, "8")
+      .replace(/\bIX\b/g, "9")
       .replace(/[^A-Z0-9]/g, "");
   }
 
@@ -1089,20 +1089,17 @@
 
   function handleTablePaste(e, startRow, mode) {
     const text = (e.clipboardData || window.clipboardData).getData("text");
-    if (!text || (!text.includes("
-") && !text.includes("	"))) return;
+    if (!text || (text.indexOf("\n") === -1 && text.indexOf("\t") === -1)) return;
     e.preventDefault();
     const rec = ensureActiveRecord();
-    const lines = text.split(/
-?
-/).filter(l => l.trim() !== "");
+    const lines = text.split(/\r?\n/).filter(l => l.trim() !== "");
 
     lines.forEach((line, offset) => {
       const targetRow = startRow + offset;
       while (rec.students.length <= targetRow) {
         rec.students.push(createBlankStudent(""));
       }
-      const cols = line.split("	");
+      const cols = line.split("\t");
       if (mode === "name") {
         rec.students[targetRow].name = cols[0].trim();
       }
@@ -1288,12 +1285,10 @@
       showToast("Tempel data siswa terlebih dahulu", true);
       return;
     }
-    const lines = raw.split(/
-?
-/);
+    const lines = raw.split(/\r?\n/);
     const parsed = [];
     lines.forEach(line => {
-      const parts = line.split(/	|;/);
+      const parts = line.split(/\t|;/);
       if (parts.length >= 2) {
         const nama = parts[0].trim();
         const kelas = parts[1].trim();
@@ -1403,4 +1398,3 @@
 </script>
 </body>
 </html>
-
