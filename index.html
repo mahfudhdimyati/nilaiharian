@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Daftar Nilai Harian, ASTS & ASAS</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -2005,41 +2005,98 @@
 
   function exportToExcel() {
     const rec = ensureActiveRecord();
+    const kktp = Number(document.getElementById("inputKktp").value) || 75;
+    const teacherName = getActiveTeacher()?.name || rec.teacherName || appState.currentUser?.nama || "-";
     const wb = XLSX.utils.book_new();
 
-    const aoa = [];
-    aoa.push(["DAFTAR NILAI KELAS:", "", rec.className, "", "", "MATA PELAJARAN:", "", rec.subject]);
+    // Hitung total kolom tabel utama
+    let totalCols = 2; // NO, NAMA SISWA
+    rec.chapters.forEach(ch => { totalCols += ch.afCount + 2; });
+    totalCols += 2; // NILAI ASTS, NILAI ASAS
+    const lastColIdx = totalCols - 1;
 
-    const h1 = ["NO", "NAMA"];
+    // Filter baris kosong di bagian bawah agar rapi saat dicetak
+    const activeStudents = rec.students.filter((st, idx) => {
+      if (cleanSpaces(st.name) !== "") return true;
+      if (st.asts !== "" || st.asas !== "") return true;
+      return rec.chapters.some(ch => {
+        const sc = st.scores?.[ch.id];
+        if (!sc) return false;
+        return (sc.as !== "") || (sc.af || []).some(v => v !== "");
+      });
+    });
+    const exportStudents = activeStudents.length > 0 ? activeStudents : rec.students;
+
+    const aoa = [];
+    const padRow = (arr) => {
+      const r = [...arr];
+      while (r.length < totalCols) r.push("");
+      return r;
+    };
+
+    // Baris 0: Judul Utama
+    aoa.push(padRow([`DAFTAR NILAI HARIAN, ASTS & ASAS — TAHUN AJARAN ${rec.academicYear} (${rec.semester.toUpperCase()})`]));
+    // Baris 1: Identitas Kelas, Mapel, Guru, KKTP
+    const infoRow = padRow([]);
+    infoRow[0] = `KELAS: ${rec.className}`;
+    infoRow[2] = `MATA PELAJARAN: ${rec.subject}`;
+    const teacherStartCol = Math.min(6, Math.max(4, totalCols - 4));
+    infoRow[teacherStartCol] = `GURU PENGAMPU: ${teacherName}  |  KKTP: ${kktp}`;
+    aoa.push(infoRow);
+    // Baris 2: Spasi pemisah
+    aoa.push(padRow([]));
+
+    // Baris 3 & 4: Header Tabel Bertingkat
+    const HEADER_ROW_1 = 3;
+    const HEADER_ROW_2 = 4;
+    const DATA_START_ROW = 5;
+
+    const h1 = ["NO", "NAMA SISWA"];
     const h2 = ["", ""];
     const merges = [
-      { s: { r: 1, c: 0 }, e: { r: 2, c: 0 } },
-      { s: { r: 1, c: 1 }, e: { r: 2, c: 1 } }
+      { s: { r: 0, c: 0 }, e: { r: 0, c: lastColIdx } },
+      { s: { r: 1, c: 0 }, e: { r: 1, c: 1 } },
+      { s: { r: 1, c: 2 }, e: { r: 1, c: teacherStartCol - 1 } },
+      { s: { r: 1, c: teacherStartCol }, e: { r: 1, c: lastColIdx } },
+      { s: { r: HEADER_ROW_1, c: 0 }, e: { r: HEADER_ROW_2, c: 0 } },
+      { s: { r: HEADER_ROW_1, c: 1 }, e: { r: HEADER_ROW_2, c: 1 } }
     ];
 
     let curCol = 2;
     const chMetas = [];
-    rec.chapters.forEach(ch => {
+    rec.chapters.forEach((ch, idx) => {
       const span = ch.afCount + 2;
-      h1.push(ch.title);
+      h1.push(ch.title.toUpperCase());
       for (let i = 1; i < span; i++) h1.push("");
-      merges.push({ s: { r: 1, c: curCol }, e: { r: 1, c: curCol + span - 1 } });
+      merges.push({ s: { r: HEADER_ROW_1, c: curCol }, e: { r: HEADER_ROW_1, c: curCol + span - 1 } });
 
-      for (let a = 0; a < ch.afCount; a++) h2.push("AF");
+      for (let a = 0; a < ch.afCount; a++) h2.push(`AF ${a + 1}`);
       h2.push("AS", "RATA-2");
-      chMetas.push({ id: ch.id, startCol: curCol, afCount: ch.afCount, asCol: curCol + ch.afCount });
+      chMetas.push({
+        id: ch.id,
+        idx,
+        startCol: curCol,
+        afCount: ch.afCount,
+        asCol: curCol + ch.afCount,
+        avgCol: curCol + ch.afCount + 1
+      });
       curCol += span;
     });
 
-    h1.push("NILAI ASTS", "NILAI ASAS");
+    const astsCol = curCol;
+    const asasCol = curCol + 1;
+    h1.push("NILAI
+ASTS", "NILAI
+ASAS");
     h2.push("", "");
-    merges.push({ s: { r: 1, c: curCol }, e: { r: 2, c: curCol } });
-    merges.push({ s: { r: 1, c: curCol + 1 }, e: { r: 2, c: curCol + 1 } });
+    merges.push({ s: { r: HEADER_ROW_1, c: astsCol }, e: { r: HEADER_ROW_2, c: astsCol } });
+    merges.push({ s: { r: HEADER_ROW_1, c: asasCol }, e: { r: HEADER_ROW_2, c: asasCol } });
 
     aoa.push(h1, h2);
 
-    rec.students.forEach((st, idx) => {
-      const rExcel = idx + 4;
+    // Baris Data Siswa
+    exportStudents.forEach((st, idx) => {
+      const rExcel = DATA_START_ROW + idx + 1; // 1-based Excel row
       const row = [idx + 1, st.name || ""];
       chMetas.forEach(m => {
         const sc = st.scores?.[m.id] || { af: [], as: "" };
@@ -2057,15 +2114,192 @@
       aoa.push(row);
     });
 
+    // Baris Rekap Rata-rata Kelas di bagian bawah
+    const summaryRowIdx = DATA_START_ROW + exportStudents.length;
+    const firstDataExcelRow = DATA_START_ROW + 1;
+    const lastDataExcelRow = DATA_START_ROW + exportStudents.length;
+    const summaryRow = ["", "RATA-RATA KELAS"];
+    for (let c = 2; c < totalCols; c++) {
+      const colLet = XLSX.utils.encode_col(c);
+      summaryRow.push({ f: `IFERROR(AVERAGE(${colLet}${firstDataExcelRow}:${colLet}${lastDataExcelRow}),"")` });
+    }
+    aoa.push(summaryRow);
+
     const ws = XLSX.utils.aoa_to_sheet(aoa);
     ws["!merges"] = merges;
-    XLSX.utils.book_append_sheet(wb, ws, rec.className.substring(0, 30) || "NILAI");
 
-    const masterAoa = [["Nama Siswa", "Kelas"], ...appState.masterSiswa.map(s => [s.name, s.className])];
+    // Styling Seluruh Tabel agar Rapi & Profesional
+    const thinBorder = {
+      top: { style: "thin", color: { rgb: "94A3B8" } },
+      bottom: { style: "thin", color: { rgb: "94A3B8" } },
+      left: { style: "thin", color: { rgb: "94A3B8" } },
+      right: { style: "thin", color: { rgb: "94A3B8" } }
+    };
+    const headerBorder = {
+      top: { style: "thin", color: { rgb: "CBD5E1" } },
+      bottom: { style: "medium", color: { rgb: "334155" } },
+      left: { style: "thin", color: { rgb: "CBD5E1" } },
+      right: { style: "thin", color: { rgb: "CBD5E1" } }
+    };
+
+    const babHeaderColors = ["1E3A8A", "312E81", "134E4A", "581C87", "164E63"];
+    const avgColsSet = new Set(chMetas.map(m => m.avgCol));
+    const asColsSet = new Set(chMetas.map(m => m.asCol));
+
+    // Hitung lebar kolom nama siswa otomatis berdasarkan nama terpanjang
+    let maxNameLen = 22;
+    exportStudents.forEach(st => {
+      const len = String(st.name || "").length;
+      if (len > maxNameLen) maxNameLen = len;
+    });
+
+    const colsWidth = [{ wch: 5 }, { wch: Math.min(42, maxNameLen + 4) }];
+    for (let c = 2; c < totalCols; c++) {
+      if (avgColsSet.has(c)) colsWidth.push({ wch: 9 });
+      else if (c === astsCol || c === asasCol) colsWidth.push({ wch: 10 });
+      else colsWidth.push({ wch: 7.5 });
+    }
+    ws["!cols"] = colsWidth;
+
+    // Atur tinggi baris
+    const rowsHeight = [
+      { hpt: 26 }, // Judul
+      { hpt: 20 }, // Identitas
+      { hpt: 8 },  // Spasi
+      { hpt: 24 }, // Header 1
+      { hpt: 22 }  // Header 2
+    ];
+    for (let i = 0; i < exportStudents.length; i++) rowsHeight.push({ hpt: 21 });
+    rowsHeight.push({ hpt: 23 }); // Baris Rata-rata Kelas
+    ws["!rows"] = rowsHeight;
+
+    // Terapkan style ke setiap sel
+    for (let r = 0; r <= summaryRowIdx; r++) {
+      for (let c = 0; c < totalCols; c++) {
+        const addr = XLSX.utils.encode_cell({ r, c });
+        if (!ws[addr]) ws[addr] = { t: "s", v: "" };
+        const cell = ws[addr];
+
+        if (r === 0) {
+          cell.s = {
+            font: { name: "Calibri", sz: 13, bold: true, color: { rgb: "0F172A" } },
+            alignment: { horizontal: "center", vertical: "center" }
+          };
+        } else if (r === 1) {
+          cell.s = {
+            font: { name: "Calibri", sz: 10, bold: true, color: { rgb: "1E293B" } },
+            fill: { fgColor: { rgb: "F1F5F9" } },
+            border: thinBorder,
+            alignment: { horizontal: c >= teacherStartCol ? "right" : "left", vertical: "center" }
+          };
+        } else if (r === HEADER_ROW_1 || r === HEADER_ROW_2) {
+          let bgHex = "1E293B";
+          if (c >= 2 && c < astsCol) {
+            const m = chMetas.find(item => c >= item.startCol && c <= item.avgCol);
+            if (r === HEADER_ROW_1 && m) {
+              bgHex = babHeaderColors[m.idx % babHeaderColors.length];
+            } else if (r === HEADER_ROW_2) {
+              if (avgColsSet.has(c)) bgHex = "065F46";
+              else if (asColsSet.has(c)) bgHex = "92400E";
+              else bgHex = "334155";
+            }
+          } else if (c === astsCol) {
+            bgHex = "7C2D12";
+          } else if (c === asasCol) {
+            bgHex = "881337";
+          }
+
+          cell.s = {
+            font: { name: "Calibri", sz: 10, bold: true, color: { rgb: "FFFFFF" } },
+            fill: { fgColor: { rgb: bgHex } },
+            border: headerBorder,
+            alignment: { horizontal: "center", vertical: "center", wrapText: true }
+          };
+        } else if (r === summaryRowIdx) {
+          const isNum = c >= 2;
+          if (isNum) cell.z = "0.0";
+          cell.s = {
+            font: { name: "Calibri", sz: 10, bold: true, color: { rgb: "0F172A" } },
+            fill: { fgColor: { rgb: "E2E8F0" } },
+            border: {
+              top: { style: "medium", color: { rgb: "334155" } },
+              bottom: { style: "double", color: { rgb: "334155" } },
+              left: { style: "thin", color: { rgb: "94A3B8" } },
+              right: { style: "thin", color: { rgb: "94A3B8" } }
+            },
+            alignment: { horizontal: c === 1 ? "center" : "center", vertical: "center" }
+          };
+        } else {
+          // Baris Data Siswa
+          const stIdx = r - DATA_START_ROW;
+          const stObj = exportStudents[stIdx];
+          const isEven = stIdx % 2 === 1;
+          let bgRgb = isEven ? "F8FAFC" : "FFFFFF";
+          let fontRgb = "0F172A";
+          let isBold = c === 0 || avgColsSet.has(c);
+
+          if (avgColsSet.has(c)) {
+            bgRgb = "ECFDF5";
+            const m = chMetas.find(item => item.avgCol === c);
+            const avgVal = m && stObj ? computeChapterAvg(stObj, rec.chapters[m.idx]) : "";
+            if (avgVal !== "" && Number(avgVal) < kktp) {
+              bgRgb = "FEE2E2";
+              fontRgb = "B91C1C";
+            }
+            cell.z = "0.0";
+          } else if (c >= 2) {
+            if (asColsSet.has(c)) bgRgb = "FFFBEB";
+            else if (c === astsCol) bgRgb = "FFF7ED";
+            else if (c === asasCol) bgRgb = "FFF1F2";
+
+            if (cell.v !== "" && typeof cell.v === "number" && cell.v < kktp) {
+              bgRgb = "FEE2E2";
+              fontRgb = "B91C1C";
+              isBold = true;
+            }
+          }
+
+          cell.s = {
+            font: { name: "Calibri", sz: 10, bold: isBold, color: { rgb: fontRgb } },
+            fill: { fgColor: { rgb: bgRgb } },
+            border: thinBorder,
+            alignment: {
+              horizontal: c === 1 ? "left" : "center",
+              vertical: "center"
+            }
+          };
+        }
+      }
+    }
+
+    const safeSheetName = `${rec.className}_${rec.subject}`.replace(/[\\/?*[\]:]/g, "").substring(0, 31) || "NILAI";
+    XLSX.utils.book_append_sheet(wb, ws, safeSheetName);
+
+    // Sheet 2: MASTER_SISWA dengan format tabel rapi
+    const masterAoa = [["NO", "NAMA SISWA", "KELAS"], ...appState.masterSiswa.map((s, i) => [i + 1, s.name, s.className])];
     const wsMaster = XLSX.utils.aoa_to_sheet(masterAoa);
+    wsMaster["!cols"] = [{ wch: 5 }, { wch: 36 }, { wch: 12 }];
+    for (let r = 0; r < masterAoa.length; r++) {
+      for (let c = 0; c < 3; c++) {
+        const addr = XLSX.utils.encode_cell({ r, c });
+        if (!wsMaster[addr]) continue;
+        wsMaster[addr].s = r === 0
+          ? {
+              font: { name: "Calibri", sz: 10, bold: true, color: { rgb: "FFFFFF" } },
+              fill: { fgColor: { rgb: "1E293B" } },
+              border: headerBorder,
+              alignment: { horizontal: "center", vertical: "center" }
+            }
+          : {
+              font: { name: "Calibri", sz: 10, color: { rgb: "0F172A" } },
+              border: thinBorder,
+              alignment: { horizontal: c === 1 ? "left" : "center", vertical: "center" }
+            };
+      }
+    }
     XLSX.utils.book_append_sheet(wb, wsMaster, "MASTER_SISWA");
 
-    const fileName = `DAFTAR_NILAI_${rec.className}_${rec.subject}.xlsx`.replace(/\s+/g, "_");
+    const fileName = `DAFTAR_NILAI_${rec.className}_${rec.subject}_${rec.academicYear.replace("/", "-")}.xlsx`.replace(/\s+/g, "_");
     XLSX.writeFile(wb, fileName);
   }
 
