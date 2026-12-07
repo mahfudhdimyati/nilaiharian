@@ -6,6 +6,8 @@
   <title>Daftar Nilai Harian, ASTS & ASAS</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -255,6 +257,9 @@
           </button>
           <button onclick="exportToExcel()" class="px-2.5 py-1 rounded-lg bg-teal-600/80 hover:bg-teal-500 text-white font-semibold">
             📥 .xlsx
+          </button>
+          <button onclick="exportToPdfF4()" class="px-2.5 py-1 rounded-lg bg-rose-600/90 hover:bg-rose-500 text-white font-semibold">
+            📄 PDF (F4)
           </button>
         </div>
       </div>
@@ -2299,6 +2304,298 @@
 
     const fileName = `DAFTAR_NILAI_${rec.className}_${rec.subject}_${rec.academicYear.replace("/", "-")}.xlsx`.replace(/\s+/g, "_");
     XLSX.writeFile(wb, fileName);
+  }
+
+  function exportToPdfF4() {
+    if (!window.jspdf || !window.jspdf.jsPDF) {
+      showToast("Library PDF belum siap. Pastikan koneksi internet aktif.", true);
+      return;
+    }
+
+    const rec = ensureActiveRecord();
+    const kktp = Number(document.getElementById("inputKktp").value) || 75;
+    const teacherName = getActiveTeacher()?.name || rec.teacherName || appState.currentUser?.nama || "-";
+
+    // Ukuran kertas F4 (Folio): 215 mm x 330 mm -> Landscape: [330, 215]
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({
+      orientation: "landscape",
+      unit: "mm",
+      format: [330, 215]
+    });
+
+    const pageWidth = doc.internal.pageSize.getWidth();   // 330 mm
+    const pageHeight = doc.internal.pageSize.getHeight(); // 215 mm
+    const marginX = 12;
+
+    // Header Judul Dokumen
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(12);
+    doc.setTextColor(15, 23, 42);
+    doc.text(
+      `DAFTAR NILAI HARIAN, ASTS & ASAS — TAHUN AJARAN ${rec.academicYear} (${rec.semester.toUpperCase()})`,
+      pageWidth / 2,
+      13,
+      { align: "center" }
+    );
+
+    // Sub-header Identitas
+    doc.setFontSize(9.5);
+    doc.setFont("helvetica", "bold");
+    doc.text(`KELAS : ${rec.className}`, marginX, 20);
+    doc.text(`MATA PELAJARAN : ${rec.subject}`, 75, 20);
+    doc.text(`GURU PENGAMPU : ${teacherName}   |   KKTP : ${kktp}`, pageWidth - marginX, 20, { align: "right" });
+
+    doc.setDrawColor(100, 116, 139);
+    doc.setLineWidth(0.4);
+    doc.line(marginX, 22, pageWidth - marginX, 22);
+
+    // Filter baris kosong di bagian bawah agar cetak F4 rapi
+    const activeStudents = rec.students.filter(st => {
+      if (cleanSpaces(st.name) !== "") return true;
+      if (st.asts !== "" || st.asas !== "") return true;
+      return rec.chapters.some(ch => {
+        const sc = st.scores?.[ch.id];
+        if (!sc) return false;
+        return (sc.as !== "") || (sc.af || []).some(v => v !== "");
+      });
+    });
+    const exportStudents = activeStudents.length > 0 ? activeStudents : rec.students;
+
+    // Susun Header Bertingkat (2 baris) untuk autoTable
+    const babHeaderRgb = [
+      [30, 58, 138],  // biru tua
+      [49, 46, 129],  // indigo tua
+      [19, 78, 74],   // teal tua
+      [88, 28, 135],  // ungu tua
+      [22, 78, 99]    // cyan tua
+    ];
+
+    const headRow1 = [
+      { content: "NO", rowSpan: 2, styles: { halign: "center", valign: "middle", fillColor: [30, 41, 59] } },
+      { content: "NAMA SISWA", rowSpan: 2, styles: { halign: "center", valign: "middle", fillColor: [30, 41, 59] } }
+    ];
+    const headRow2 = [];
+
+    const avgColIndices = new Set();
+    const asColIndices = new Set();
+    let colCursor = 2;
+
+    rec.chapters.forEach((ch, idx) => {
+      const span = ch.afCount + 2;
+      const bg = babHeaderRgb[idx % babHeaderRgb.length];
+      headRow1.push({
+        content: ch.title.toUpperCase(),
+        colSpan: span,
+        styles: { halign: "center", valign: "middle", fillColor: bg }
+      });
+
+      for (let a = 0; a < ch.afCount; a++) {
+        headRow2.push({
+          content: `AF ${a + 1}`,
+          styles: { halign: "center", valign: "middle", fillColor: [51, 65, 85] }
+        });
+        colCursor++;
+      }
+      headRow2.push({
+        content: "AS",
+        styles: { halign: "center", valign: "middle", fillColor: [146, 64, 14] }
+      });
+      asColIndices.add(colCursor++);
+
+      headRow2.push({
+        content: "RATA-2",
+        styles: { halign: "center", valign: "middle", fillColor: [6, 95, 70] }
+      });
+      avgColIndices.add(colCursor++);
+    });
+
+    const astsColIdx = colCursor++;
+    const asasColIdx = colCursor++;
+    headRow1.push(
+      { content: "NILAI\nASTS", rowSpan: 2, styles: { halign: "center", valign: "middle", fillColor: [124, 45, 18] } },
+      { content: "NILAI\nASAS", rowSpan: 2, styles: { halign: "center", valign: "middle", fillColor: [136, 19, 55] } }
+    );
+
+    const totalScoreCols = colCursor - 2;
+    const colSums = Array(totalScoreCols).fill(0);
+    const colCounts = Array(totalScoreCols).fill(0);
+
+    // Susun Baris Data Siswa
+    const bodyRows = exportStudents.map((st, sIdx) => {
+      const row = [sIdx + 1, st.name || ""];
+      let scIdx = 0;
+
+      rec.chapters.forEach(ch => {
+        const sc = st.scores?.[ch.id] || { af: [], as: "" };
+        for (let a = 0; a < ch.afCount; a++) {
+          const v = sc.af?.[a] ?? "";
+          row.push(v);
+          if (v !== "" && !isNaN(Number(v))) {
+            colSums[scIdx] += Number(v);
+            colCounts[scIdx]++;
+          }
+          scIdx++;
+        }
+
+        const asVal = sc.as ?? "";
+        row.push(asVal);
+        if (asVal !== "" && !isNaN(Number(asVal))) {
+          colSums[scIdx] += Number(asVal);
+          colCounts[scIdx]++;
+        }
+        scIdx++;
+
+        const avg = computeChapterAvg(st, ch);
+        row.push(avg);
+        if (avg !== "" && !isNaN(Number(avg))) {
+          colSums[scIdx] += Number(avg);
+          colCounts[scIdx]++;
+        }
+        scIdx++;
+      });
+
+      const astsVal = st.asts ?? "";
+      row.push(astsVal);
+      if (astsVal !== "" && !isNaN(Number(astsVal))) {
+        colSums[scIdx] += Number(astsVal);
+        colCounts[scIdx]++;
+      }
+      scIdx++;
+
+      const asasVal = st.asas ?? "";
+      row.push(asasVal);
+      if (asasVal !== "" && !isNaN(Number(asasVal))) {
+        colSums[scIdx] += Number(asasVal);
+        colCounts[scIdx]++;
+      }
+      scIdx++;
+
+      return row;
+    });
+
+    // Baris Rata-rata Kelas
+    const summaryRow = ["", "RATA-RATA KELAS"];
+    for (let i = 0; i < totalScoreCols; i++) {
+      if (colCounts[i] > 0) {
+        summaryRow.push((colSums[i] / colCounts[i]).toFixed(1));
+      } else {
+        summaryRow.push("-");
+      }
+    }
+    bodyRows.push(summaryRow);
+    const summaryRowIndex = bodyRows.length - 1;
+
+    // Hitung proporsi lebar kolom agar pas di F4 Landscape (306 mm area cetak)
+    const usableWidth = pageWidth - marginX * 2;
+    const noWidth = 9;
+    const nameWidth = Math.max(54, Math.min(72, usableWidth * 0.22));
+    const singleScoreWidth = (usableWidth - noWidth - nameWidth) / totalScoreCols;
+
+    const columnStyles = {
+      0: { cellWidth: noWidth, halign: "center", fontStyle: "bold" },
+      1: { cellWidth: nameWidth, halign: "left" }
+    };
+    for (let c = 2; c < colCursor; c++) {
+      columnStyles[c] = { cellWidth: singleScoreWidth, halign: "center" };
+    }
+
+    doc.autoTable({
+      startY: 25,
+      head: [headRow1, headRow2],
+      body: bodyRows,
+      theme: "grid",
+      margin: { left: marginX, right: marginX, top: 20, bottom: 16 },
+      styles: {
+        font: "helvetica",
+        fontSize: totalScoreCols > 16 ? 7 : 8,
+        cellPadding: { top: 1.5, right: 1, bottom: 1.5, left: 1 },
+        textColor: [15, 23, 42],
+        lineColor: [148, 163, 184],
+        lineWidth: 0.2,
+        valign: "middle"
+      },
+      headStyles: {
+        textColor: [255, 255, 255],
+        fontStyle: "bold",
+        fontSize: totalScoreCols > 16 ? 7 : 7.8,
+        lineColor: [203, 213, 225],
+        lineWidth: 0.2
+      },
+      columnStyles,
+      didParseCell(data) {
+        if (data.section !== "body") return;
+        const rIdx = data.row.index;
+        const cIdx = data.column.index;
+
+        // Baris Rekap Rata-rata Kelas
+        if (rIdx === summaryRowIndex) {
+          data.cell.styles.fillColor = [226, 232, 240];
+          data.cell.styles.fontStyle = "bold";
+          if (cIdx === 1) data.cell.styles.halign = "center";
+          return;
+        }
+
+        // Zebra striping lembut
+        if (rIdx % 2 === 1) {
+          data.cell.styles.fillColor = [248, 250, 252];
+        }
+
+        // Highlight kolom khusus
+        if (avgColIndices.has(cIdx)) {
+          data.cell.styles.fillColor = [236, 253, 245];
+          data.cell.styles.fontStyle = "bold";
+        } else if (asColIndices.has(cIdx)) {
+          data.cell.styles.fillColor = [255, 251, 235];
+        } else if (cIdx === astsColIdx) {
+          data.cell.styles.fillColor = [255, 247, 237];
+        } else if (cIdx === asasColIdx) {
+          data.cell.styles.fillColor = [255, 241, 242];
+        }
+
+        // Tandai merah jika nilai di bawah KKTP
+        if (cIdx >= 2) {
+          const rawVal = String(data.cell.raw ?? "").trim();
+          if (rawVal !== "" && rawVal !== "-" && !isNaN(Number(rawVal)) && Number(rawVal) < kktp) {
+            data.cell.styles.fillColor = [254, 226, 226];
+            data.cell.styles.textColor = [185, 28, 28];
+            data.cell.styles.fontStyle = "bold";
+          }
+        }
+      },
+      didDrawPage(data) {
+        // Footer nomor halaman
+        const str = `Halaman ${doc.internal.getNumberOfPages()}`;
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(8);
+        doc.setTextColor(100, 116, 139);
+        doc.text(
+          `Dicetak dari Aplikasi Daftar Nilai Harian — ${rec.className} (${rec.subject})`,
+          marginX,
+          pageHeight - 8
+        );
+        doc.text(str, pageWidth - marginX, pageHeight - 8, { align: "right" });
+      }
+    });
+
+    // Blok Tanda Tangan Guru Pengampu di halaman terakhir
+    let finalY = doc.lastAutoTable.finalY + 8;
+    if (finalY + 26 > pageHeight - 10) {
+      doc.addPage([330, 215], "landscape");
+      finalY = 20;
+    }
+
+    const signX = pageWidth - marginX - 65;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    doc.setTextColor(15, 23, 42);
+    doc.text("Mengetahui / Guru Pengampu,", signX, finalY);
+    doc.setFont("helvetica", "bold");
+    doc.text(teacherName, signX, finalY + 18);
+
+    const pdfName = `DAFTAR_NILAI_F4_${rec.className}_${rec.subject}_${rec.academicYear.replace("/", "-")}.pdf`.replace(/\s+/g, "_");
+    doc.save(pdfName);
+    showToast("✓ File PDF ukuran F4 berhasil diunduh");
   }
 
   function escapeHtml(str) {
