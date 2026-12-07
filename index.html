@@ -511,10 +511,10 @@
       const data = await res.json();
       if (data.status === "ok") {
         if (Array.isArray(data.masterSiswa) && data.masterSiswa.length > 0) {
-          appState.masterSiswa = data.masterSiswa;
+          appState.masterSiswa = deduplicateMasterSiswa(data.masterSiswa);
         }
         if (Array.isArray(data.teachers) && data.teachers.length > 0) {
-          appState.teachers = data.teachers;
+          appState.teachers = deduplicateTeachers(data.teachers);
           if (!appState.activeTeacherId || !appState.teachers.find(t => t.id === appState.activeTeacherId)) {
             appState.activeTeacherId = appState.teachers[0].id;
             const firstAssign = appState.teachers[0].assignments?.[0];
@@ -525,7 +525,12 @@
           }
         }
         if (data.records && typeof data.records === "object") {
-          appState.records = Object.assign({}, appState.records, data.records);
+          Object.values(data.records).forEach(r => {
+            if (!r || !r.className || !r.subject) return;
+            const cKey = getRecordKey(r.academicYear || appState.academicYear, r.semester || appState.semester, r.className, r.subject);
+            r.students = deduplicateRecordStudents(r.students || []);
+            appState.records[cKey] = r;
+          });
         }
         ensureActiveRecord();
         persistLocal();
@@ -585,16 +590,123 @@
   // LOGIKA REKAP NILAI & STRUKTUR BAB
   // =========================================================================
   function getRecordKey(ta = appState.academicYear, sem = appState.semester, cls = appState.activeClassName, subj = appState.activeSubject) {
-    return `${ta}__${sem}__${cls.trim()}__${subj.trim()}`;
+    return `${cleanSpaces(ta)}__${cleanSpaces(sem)}__${normalizeClass(cls)}__${normalizeSubject(subj)}`;
+  }
+
+  function findExistingRecord(ta = appState.academicYear, sem = appState.semester, cls = appState.activeClassName, subj = appState.activeSubject) {
+    const canonical = getRecordKey(ta, sem, cls, subj);
+    if (appState.records[canonical]) return { key: canonical, rec: appState.records[canonical] };
+    // Migrasi kunci lama jika format penulisannya berbeda (misal IX A vs 9A)
+    for (const [k, r] of Object.entries(appState.records)) {
+      if (
+        cleanSpaces(r.academicYear) === cleanSpaces(ta) &&
+        cleanSpaces(r.semester) === cleanSpaces(sem) &&
+        normalizeClass(r.className) === normalizeClass(cls) &&
+        normalizeSubject(r.subject) === normalizeSubject(subj)
+      ) {
+        appState.records[canonical] = r;
+        if (k !== canonical) delete appState.records[k];
+        return { key: canonical, rec: r };
+      }
+    }
+    return null;
+  }
+
+  function cleanSpaces(str) {
+    return String(str || "").trim().replace(/\s+/g, " ");
   }
 
   function normalizeClass(str) {
-    return String(str || "")
+    return cleanSpaces(str)
       .toUpperCase()
       .replace(/\bVII\b/g, "7")
       .replace(/\bVIII\b/g, "8")
       .replace(/\bIX\b/g, "9")
       .replace(/[^A-Z0-9]/g, "");
+  }
+
+  function normalizeSubject(str) {
+    return cleanSpaces(str).toUpperCase();
+  }
+
+  function normalizePersonName(str) {
+    return cleanSpaces(str).toUpperCase();
+  }
+
+  function deduplicateMasterSiswa(list) {
+    if (!Array.isArray(list)) return [];
+    const seen = new Set();
+    const out = [];
+    list.forEach(item => {
+      const name = cleanSpaces(item?.name);
+      const className = cleanSpaces(item?.className);
+      if (!name || !className || name.toLowerCase() === "nama siswa") return;
+      const key = `${normalizeClass(className)}__${normalizePersonName(name)}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push({ name, className });
+      }
+    });
+    return out;
+  }
+
+  function deduplicateAssignments(list) {
+    if (!Array.isArray(list)) return [];
+    const seen = new Set();
+    const out = [];
+    list.forEach(a => {
+      const subject = cleanSpaces(a?.subject);
+      const className = cleanSpaces(a?.className);
+      if (!subject || !className) return;
+      const key = `${normalizeSubject(subject)}__${normalizeClass(className)}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push({ subject, className });
+      }
+    });
+    return out;
+  }
+
+  function deduplicateTeachers(list) {
+    if (!Array.isArray(list)) return [];
+    const map = new Map();
+    list.forEach(t => {
+      const name = cleanSpaces(t?.name);
+      if (!name) return;
+      const key = normalizePersonName(name);
+      const assigns = deduplicateAssignments(t?.assignments || []);
+      if (!map.has(key)) {
+        map.set(key, {
+          id: t.id || ("guru_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6)),
+          name,
+          assignments: assigns
+        });
+      } else {
+        const existing = map.get(key);
+        existing.assignments = deduplicateAssignments([...existing.assignments, ...assigns]);
+      }
+    });
+    return Array.from(map.values());
+  }
+
+  function deduplicateRecordStudents(students) {
+    if (!Array.isArray(students)) return [];
+    const seen = new Set();
+    const out = [];
+    students.forEach(st => {
+      const cleanName = cleanSpaces(st?.name);
+      if (!cleanName) {
+        out.push(Object.assign({}, st, { name: "" }));
+        return;
+      }
+      const key = normalizePersonName(cleanName);
+      if (!seen.has(key)) {
+        seen.add(key);
+        st.name = cleanName;
+        out.push(st);
+      }
+    });
+    return out;
   }
 
   function getStudentsForClass(className) {
@@ -627,25 +739,25 @@
   }
 
   function ensureActiveRecord() {
+    const found = findExistingRecord();
     const key = getRecordKey();
-    if (!appState.records[key]) {
+    if (!found) {
       const masterNames = getStudentsForClass(appState.activeClassName);
       const students = masterNames.length > 0
         ? masterNames.map(n => createBlankStudent(n))
         : Array.from({ length: 32 }, () => createBlankStudent(""));
 
       appState.records[key] = {
-        academicYear: appState.academicYear,
-        semester: appState.semester,
-        className: appState.activeClassName,
-        subject: appState.activeSubject,
+        academicYear: cleanSpaces(appState.academicYear),
+        semester: cleanSpaces(appState.semester),
+        className: cleanSpaces(appState.activeClassName),
+        subject: cleanSpaces(appState.activeSubject),
         teacherName: getActiveTeacher()?.name || "",
         chapters: createDefaultChapters(),
-        students
+        students: deduplicateRecordStudents(students)
       };
     } else {
-      // Jika baris siswa masih kosong semua, otomatis isi dari MASTER_SISWA jika tersedia
-      const rec = appState.records[key];
+      const rec = found.rec;
       const hasAnyName = rec.students.some(s => s.name && s.name.trim() !== "");
       if (!hasAnyName) {
         const masterNames = getStudentsForClass(rec.className);
@@ -653,6 +765,7 @@
           rec.students = masterNames.map(n => createBlankStudent(n));
         }
       }
+      rec.students = deduplicateRecordStudents(rec.students);
     }
     return appState.records[key];
   }
@@ -1178,13 +1291,13 @@
     }
     const existingMap = {};
     rec.students.forEach(s => {
-      if (s.name) existingMap[s.name.trim().toUpperCase()] = s;
+      if (s.name) existingMap[normalizePersonName(s.name)] = s;
     });
 
-    rec.students = names.map(name => {
-      const found = existingMap[name.trim().toUpperCase()];
-      return found ? found : createBlankStudent(name);
-    });
+    rec.students = deduplicateRecordStudents(names.map(name => {
+      const found = existingMap[normalizePersonName(name)];
+      return found ? found : createBlankStudent(cleanSpaces(name));
+    }));
     persistLocal();
     renderActiveView();
     showToast(`✓ ${names.length} siswa kelas ${rec.className} dimuat`);
@@ -1293,24 +1406,25 @@
   }
 
   function saveTeacherProfile() {
-    const name = document.getElementById("formTeacherName").value.trim();
+    const name = cleanSpaces(document.getElementById("formTeacherName").value);
     if (!name) {
       showToast("Nama guru wajib diisi", true);
       return;
     }
 
-    const assignments = [];
+    const rawAssignments = [];
     document.querySelectorAll(".assignment-row").forEach(row => {
-      const subj = row.querySelector(".assign-subj").value.trim();
-      const clsStr = row.querySelector(".assign-cls").value.trim();
+      const subj = cleanSpaces(row.querySelector(".assign-subj").value);
+      const clsStr = row.querySelector(".assign-cls").value;
       if (subj && clsStr) {
-        clsStr.split(",").map(c => c.trim()).filter(Boolean).forEach(cls => {
-          assignments.push({ subject: subj, className: cls });
+        clsStr.split(",").map(c => cleanSpaces(c)).filter(Boolean).forEach(cls => {
+          rawAssignments.push({ subject: subj, className: cls });
         });
       }
     });
+    const assignments = deduplicateAssignments(rawAssignments);
 
-    let teacher = appState.teachers.find(t => t.name.toLowerCase() === name.toLowerCase());
+    let teacher = appState.teachers.find(t => normalizePersonName(t.name) === normalizePersonName(name));
     if (!teacher) {
       teacher = { id: "guru_" + Date.now(), name, assignments };
       appState.teachers.push(teacher);
@@ -1318,6 +1432,7 @@
       teacher.name = name;
       teacher.assignments = assignments;
     }
+    appState.teachers = deduplicateTeachers(appState.teachers);
 
     appState.activeTeacherId = teacher.id;
     if (assignments.length > 0) {
@@ -1351,12 +1466,13 @@
       }
     });
 
-    if (parsed.length === 0) {
+    const uniqueMaster = deduplicateMasterSiswa(parsed);
+    if (uniqueMaster.length === 0) {
       showToast("Format tidak terbaca. Pastikan ada kolom Nama Siswa dan Kelas.", true);
       return;
     }
 
-    appState.masterSiswa = parsed;
+    appState.masterSiswa = uniqueMaster;
     document.getElementById("modalMasterCount").textContent = parsed.length;
     document.getElementById("masterCountBadge").textContent = parsed.length;
     syncStudentsFromMaster();
