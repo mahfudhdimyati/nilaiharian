@@ -642,30 +642,40 @@
     renderAll();
   }
 
-  function bindCurrentUserToTeacherProfile() {
-    if (!appState.currentUser) return;
+  function findOrCreateTeacherForCurrentUser() {
+    if (!appState.currentUser) return null;
     const uName = cleanSpaces(appState.currentUser.nama);
-    if (!uName) return;
+    if (!uName) return null;
+    let teacher = appState.teachers.find(t => normalizePersonName(t.name) === normalizePersonName(uName));
+    if (!teacher) {
+      teacher = { id: "guru_" + appState.currentUser.userId, name: uName, assignments: [] };
+      appState.teachers.push(teacher);
+    }
+    return teacher;
+  }
 
-    if (!canAccessAllTeachers()) {
-      let teacher = appState.teachers.find(t => normalizePersonName(t.name) === normalizePersonName(uName));
-      if (!teacher) {
-        teacher = { id: "guru_" + appState.currentUser.userId, name: uName, assignments: [] };
-        appState.teachers.push(teacher);
+  function bindCurrentUserToTeacherProfile(forceOwnProfile = false) {
+    if (!appState.currentUser) return;
+    const ownTeacher = findOrCreateTeacherForCurrentUser();
+
+    if (!canAccessAllTeachers() || forceOwnProfile || !appState.activeTeacherId || !appState.teachers.find(t => t.id === appState.activeTeacherId)) {
+      if (ownTeacher) {
+        appState.activeTeacherId = ownTeacher.id;
+      } else if (appState.teachers.length > 0) {
+        appState.activeTeacherId = appState.teachers[0].id;
       }
-      appState.activeTeacherId = teacher.id;
-      if (teacher.assignments && teacher.assignments.length > 0) {
-        const validCurrent = teacher.assignments.some(a =>
-          normalizeClass(a.className) === normalizeClass(appState.activeClassName) &&
-          normalizeSubject(a.subject) === normalizeSubject(appState.activeSubject)
-        );
-        if (!validCurrent) {
-          appState.activeClassName = teacher.assignments[0].className;
-          appState.activeSubject = teacher.assignments[0].subject;
-        }
+    }
+
+    const activeT = getActiveTeacher();
+    if (activeT && activeT.assignments && activeT.assignments.length > 0) {
+      const validCurrent = activeT.assignments.some(a =>
+        normalizeClass(a.className) === normalizeClass(appState.activeClassName) &&
+        normalizeSubject(a.subject) === normalizeSubject(appState.activeSubject)
+      );
+      if (!validCurrent) {
+        appState.activeClassName = activeT.assignments[0].className;
+        appState.activeSubject = activeT.assignments[0].subject;
       }
-    } else if (!appState.activeTeacherId && appState.teachers.length > 0) {
-      appState.activeTeacherId = appState.teachers[0].id;
     }
   }
 
@@ -718,6 +728,7 @@
       role: String(userObj.role || "GURU").toUpperCase(),
       status: String(userObj.status || "AKTIF").toUpperCase()
     };
+    appState.activeTeacherId = null;
     safeStorage.set(AUTH_SESSION_KEY, JSON.stringify(appState.currentUser));
     document.getElementById("loginPassword").value = "";
     updateAuthUI();
@@ -798,20 +809,16 @@
           appState.masterSiswa = deduplicateMasterSiswa(data.masterSiswa);
         }
         if (Array.isArray(data.teachers) && data.teachers.length > 0) {
+          const prevActiveName = getActiveTeacher()?.name || appState.currentUser?.nama || "";
           appState.teachers = deduplicateTeachers(data.teachers);
-          if (!appState.activeTeacherId || !appState.teachers.find(t => t.id === appState.activeTeacherId)) {
+          const matchedPrev = appState.teachers.find(t => normalizePersonName(t.name) === normalizePersonName(prevActiveName));
+          if (matchedPrev) {
+            appState.activeTeacherId = matchedPrev.id;
+          } else if (appState.currentUser) {
+            const own = findOrCreateTeacherForCurrentUser();
+            if (own) appState.activeTeacherId = own.id;
+          } else if (!appState.activeTeacherId || !appState.teachers.find(t => t.id === appState.activeTeacherId)) {
             appState.activeTeacherId = appState.teachers[0].id;
-          }
-          const curT = appState.teachers.find(t => t.id === appState.activeTeacherId) || appState.teachers[0];
-          if (curT && curT.assignments && curT.assignments.length > 0) {
-            const validAssign = curT.assignments.some(a =>
-              normalizeClass(a.className) === normalizeClass(appState.activeClassName) &&
-              normalizeSubject(a.subject) === normalizeSubject(appState.activeSubject)
-            );
-            if (!validAssign) {
-              appState.activeClassName = curT.assignments[0].className;
-              appState.activeSubject = curT.assignments[0].subject;
-            }
           }
         }
         if (data.records && typeof data.records === "object") {
