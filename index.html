@@ -216,7 +216,7 @@
   <!-- MAIN CONTAINER -->
   <main class="max-w-7xl mx-auto px-2.5 sm:px-4 py-3 space-y-3">
 
-    <!-- TABS AMPUAN KELAS & MAPEL -->
+    <!-- SCROLDOWN KELAS & MAPEL DIAMPU -->
     <div class="bg-white p-2.5 rounded-xl border border-slate-200 shadow-sm space-y-2">
       <div class="flex items-center justify-between gap-2">
         <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Kelas & Mapel Diampu</span>
@@ -224,8 +224,19 @@
           + Atur Mapel / Kelas
         </button>
       </div>
-      <div id="assignmentTabs" class="flex items-center gap-1.5 overflow-x-auto pb-1">
-        <!-- Diisi dinamis -->
+      <div id="assignmentDropdownWrap" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div>
+          <label class="block text-[10px] font-bold text-slate-400 uppercase mb-0.5">Pilih Mata Pelajaran</label>
+          <select id="selectAssignedSubject" onchange="onSubjectDropdownChange()"
+            class="w-full px-3 py-2 text-xs sm:text-sm font-bold text-slate-800 bg-slate-50 border border-slate-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500">
+          </select>
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold text-slate-400 uppercase mb-0.5">Pilih Kelas</label>
+          <select id="selectAssignedClass" onchange="onClassDropdownChange()"
+            class="w-full px-3 py-2 text-xs sm:text-sm font-bold text-slate-800 bg-slate-50 border border-slate-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500">
+          </select>
+        </div>
       </div>
     </div>
 
@@ -672,29 +683,71 @@
   }
 
   function renderAssignmentTabs() {
-    const container = document.getElementById("assignmentTabs");
+    const subjSel = document.getElementById("selectAssignedSubject");
+    const clsSel = document.getElementById("selectAssignedClass");
     const teacher = getActiveTeacher();
     document.getElementById("activeTeacherLabel").textContent = teacher ? teacher.name : "Pilih / Tambah Guru";
 
-    if (!teacher || !teacher.assignments || teacher.assignments.length === 0) {
-      container.innerHTML = `<span class="text-xs text-slate-400 italic py-1">Belum ada daftar ampuan. Klik "+ Atur Mapel / Kelas" untuk mengisi.</span>`;
+    const assignments = (teacher && Array.isArray(teacher.assignments)) ? teacher.assignments : [];
+
+    if (assignments.length === 0) {
+      subjSel.innerHTML = `<option value="${escapeHtml(appState.activeSubject)}">${escapeHtml(appState.activeSubject || "-- Belum ada mapel --")}</option>`;
+      clsSel.innerHTML = `<option value="${escapeHtml(appState.activeClassName)}">${escapeHtml(appState.activeClassName || "-- Belum ada kelas --")}</option>`;
       return;
     }
 
-    container.innerHTML = teacher.assignments.map(a => {
-      const isActive = normalizeClass(a.className) === normalizeClass(appState.activeClassName) &&
-                       a.subject.toLowerCase() === appState.activeSubject.toLowerCase();
-      return `
-        <button onclick="selectAssignment('${escapeHtml(a.className)}', '${escapeHtml(a.subject)}')"
-          class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
-            isActive
-              ? "bg-blue-600 text-white border-blue-600 shadow-xs"
-              : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
-          }">
-          ${escapeHtml(a.className)} • ${escapeHtml(a.subject)}
-        </button>
-      `;
-    }).join("");
+    // Daftar unik Mata Pelajaran
+    const uniqueSubjects = [];
+    assignments.forEach(a => {
+      if (a.subject && !uniqueSubjects.some(s => s.toLowerCase() === a.subject.toLowerCase())) {
+        uniqueSubjects.push(a.subject);
+      }
+    });
+
+    // Pastikan activeSubject cocok dengan salah satu mapel guru
+    let matchedSubj = uniqueSubjects.find(s => s.toLowerCase() === String(appState.activeSubject || "").toLowerCase());
+    if (!matchedSubj && uniqueSubjects.length > 0) {
+      matchedSubj = uniqueSubjects[0];
+      appState.activeSubject = matchedSubj;
+    }
+
+    subjSel.innerHTML = uniqueSubjects.map(s =>
+      `<option value="${escapeHtml(s)}" ${s.toLowerCase() === matchedSubj.toLowerCase() ? "selected" : ""}>${escapeHtml(s)}</option>`
+    ).join("");
+
+    // Daftar Kelas untuk Mapel terpilih
+    const classesForSubj = assignments
+      .filter(a => a.subject.toLowerCase() === matchedSubj.toLowerCase())
+      .map(a => a.className);
+
+    let matchedClass = classesForSubj.find(c => normalizeClass(c) === normalizeClass(appState.activeClassName));
+    if (!matchedClass && classesForSubj.length > 0) {
+      matchedClass = classesForSubj[0];
+      appState.activeClassName = matchedClass;
+    }
+
+    clsSel.innerHTML = classesForSubj.map(c =>
+      `<option value="${escapeHtml(c)}" ${normalizeClass(c) === normalizeClass(matchedClass) ? "selected" : ""}>${escapeHtml(c)}</option>`
+    ).join("");
+  }
+
+  function onSubjectDropdownChange() {
+    const subj = document.getElementById("selectAssignedSubject").value;
+    const teacher = getActiveTeacher();
+    const assignments = teacher?.assignments || [];
+    const classesForSubj = assignments
+      .filter(a => a.subject.toLowerCase() === subj.toLowerCase())
+      .map(a => a.className);
+
+    const keepClass = classesForSubj.find(c => normalizeClass(c) === normalizeClass(appState.activeClassName));
+    const nextClass = keepClass || classesForSubj[0] || appState.activeClassName;
+    selectAssignment(nextClass, subj);
+  }
+
+  function onClassDropdownChange() {
+    const cls = document.getElementById("selectAssignedClass").value;
+    const subj = document.getElementById("selectAssignedSubject").value || appState.activeSubject;
+    selectAssignment(cls, subj);
   }
 
   function selectAssignment(className, subject) {
