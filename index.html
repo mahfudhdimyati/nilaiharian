@@ -1152,6 +1152,25 @@
     return (sum / nums.length).toFixed(1).replace(/\.0$/, "");
   }
 
+  function computeNilaiRapor(student, chapters) {
+    const nums = [];
+    (chapters || []).forEach(ch => {
+      const avg = computeChapterAvg(student, ch);
+      if (avg !== "" && !isNaN(Number(avg))) {
+        nums.push(Number(avg));
+      }
+    });
+    if (student.asts !== "" && student.asts !== null && student.asts !== undefined && !isNaN(Number(student.asts))) {
+      nums.push(Number(student.asts));
+    }
+    if (student.asas !== "" && student.asas !== null && student.asas !== undefined && !isNaN(Number(student.asas))) {
+      nums.push(Number(student.asas));
+    }
+    if (nums.length === 0) return "";
+    const sum = nums.reduce((a, b) => a + b, 0);
+    return (sum / nums.length).toFixed(1).replace(/\.0$/, "");
+  }
+
   // =========================================================================
   // MANAJEMEN GURU & AMPUAN
   // =========================================================================
@@ -1424,6 +1443,7 @@
     row1 += `
       <th rowspan="2" class="bg-orange-900 text-orange-100 px-2 text-center font-bold min-w-[66px]">NILAI<br>ASTS</th>
       <th rowspan="2" class="bg-rose-900 text-rose-100 px-2 text-center font-bold min-w-[66px]">NILAI<br>ASAS</th>
+      <th rowspan="2" class="bg-emerald-950 text-emerald-200 px-2.5 text-center font-extrabold min-w-[74px]">NILAI<br>RAPOR</th>
     </tr>`;
     row2 += `</tr>`;
     thead.innerHTML = row1 + row2;
@@ -1485,6 +1505,8 @@
 
       const astsLow = st.asts !== "" && Number(st.asts) < kktp;
       const asasLow = st.asas !== "" && Number(st.asas) < kktp;
+      const raporVal = computeNilaiRapor(st, rec.chapters);
+      const raporLow = raporVal !== "" && Number(raporVal) < kktp;
 
       cells += `
         <td class="bg-orange-50/40">
@@ -1500,6 +1522,9 @@
             onkeydown="handleGridKeydown(event, this)"
             oninput="updateExamScore(${sIdx}, 'asas', this)"
             class="score-input grid-nav-input ${asasLow ? 'low-score' : ''}" />
+        </td>
+        <td id="rapor_${sIdx}" class="text-center text-xs font-extrabold px-2 bg-emerald-100/80 ${raporLow ? 'low-score' : 'text-emerald-950'}">
+          ${raporVal}
         </td>
       `;
 
@@ -1561,12 +1586,18 @@
         `;
       }).join("");
 
+      const raporVal = computeNilaiRapor(st, rec.chapters);
+      const raporLow = raporVal !== "" && Number(raporVal) < kktp;
+
       return `
         <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs space-y-3">
           <div class="flex items-center gap-2 border-b border-slate-100 pb-2">
             <span class="w-7 h-7 rounded-lg bg-slate-800 text-white text-xs font-bold flex items-center justify-center shrink-0">${idx + 1}</span>
             <input type="text" value="${escapeHtml(st.name || "")}" onchange="updateStudentName(${idx}, this.value)"
               placeholder="Nama siswa..." class="w-full font-bold text-sm text-slate-900 outline-none" />
+            <span id="card_rapor_${idx}" class="shrink-0 text-xs font-extrabold px-2.5 py-1 rounded-lg ${raporLow ? 'bg-rose-100 text-rose-700' : 'bg-emerald-600 text-white'}">
+              Rapor: ${raporVal || "-"}
+            </span>
           </div>
           <div class="space-y-2">${chBlocks}</div>
           <div class="grid grid-cols-2 gap-2 pt-1">
@@ -1622,7 +1653,32 @@
     const cardAvg = document.getElementById(`card_avg_${sIdx}_${chId}`);
     if (cardAvg) cardAvg.textContent = `Rata-2: ${avg || "-"}`;
 
+    refreshNilaiRaporUI(sIdx, rec, kktp);
     persistLocal();
+  }
+
+  function refreshNilaiRaporUI(sIdx, rec, kktp) {
+    const st = rec.students[sIdx];
+    const raporVal = computeNilaiRapor(st, rec.chapters);
+    const raporLow = raporVal !== "" && Number(raporVal) < kktp;
+
+    const raporCell = document.getElementById(`rapor_${sIdx}`);
+    if (raporCell) {
+      raporCell.textContent = raporVal;
+      if (raporLow) {
+        raporCell.classList.add("low-score");
+        raporCell.classList.remove("text-emerald-950");
+      } else {
+        raporCell.classList.remove("low-score");
+        raporCell.classList.add("text-emerald-950");
+      }
+    }
+
+    const cardRapor = document.getElementById(`card_rapor_${sIdx}`);
+    if (cardRapor) {
+      cardRapor.textContent = `Rapor: ${raporVal || "-"}`;
+      cardRapor.className = `shrink-0 text-xs font-extrabold px-2.5 py-1 rounded-lg ${raporLow ? "bg-rose-100 text-rose-700" : "bg-emerald-600 text-white"}`;
+    }
   }
 
   function updateExamScore(sIdx, field, inputEl) {
@@ -1632,6 +1688,7 @@
     rec.students[sIdx][field] = raw;
     if (raw !== "" && !isNaN(Number(raw)) && Number(raw) < kktp) inputEl.classList.add("low-score");
     else inputEl.classList.remove("low-score");
+    refreshNilaiRaporUI(sIdx, rec, kktp);
     persistLocal();
   }
 
@@ -2029,7 +2086,7 @@
     // Hitung total kolom tabel utama
     let totalCols = 2; // NO, NAMA SISWA
     rec.chapters.forEach(ch => { totalCols += ch.afCount + 2; });
-    totalCols += 2; // NILAI ASTS, NILAI ASAS
+    totalCols += 3; // NILAI ASTS, NILAI ASAS, NILAI RAPOR
     const lastColIdx = totalCols - 1;
 
     // Filter baris kosong di bagian bawah agar rapi saat dicetak
@@ -2102,10 +2159,12 @@
 
     const astsCol = curCol;
     const asasCol = curCol + 1;
-    h1.push("NILAI\nASTS", "NILAI\nASAS");
-    h2.push("", "");
+    const raporCol = curCol + 2;
+    h1.push("NILAI\nASTS", "NILAI\nASAS", "NILAI\nRAPOR");
+    h2.push("", "", "");
     merges.push({ s: { r: HEADER_ROW_1, c: astsCol }, e: { r: HEADER_ROW_2, c: astsCol } });
     merges.push({ s: { r: HEADER_ROW_1, c: asasCol }, e: { r: HEADER_ROW_2, c: asasCol } });
+    merges.push({ s: { r: HEADER_ROW_1, c: raporCol }, e: { r: HEADER_ROW_2, c: raporCol } });
 
     aoa.push(h1, h2);
 
@@ -2113,6 +2172,7 @@
     exportStudents.forEach((st, idx) => {
       const rExcel = DATA_START_ROW + idx + 1; // 1-based Excel row
       const row = [idx + 1, st.name || ""];
+      const raporRefs = [];
       chMetas.forEach(m => {
         const sc = st.scores?.[m.id] || { af: [], as: "" };
         for (let a = 0; a < m.afCount; a++) {
@@ -2122,10 +2182,15 @@
         row.push(sc.as !== "" && !isNaN(Number(sc.as)) ? Number(sc.as) : "");
         const startLet = XLSX.utils.encode_col(m.startCol);
         const endLet = XLSX.utils.encode_col(m.asCol);
+        const avgLet = XLSX.utils.encode_col(m.avgCol);
+        raporRefs.push(`${avgLet}${rExcel}`);
         row.push({ f: `IFERROR(AVERAGE(${startLet}${rExcel}:${endLet}${rExcel}),"")` });
       });
       row.push(st.asts !== "" && !isNaN(Number(st.asts)) ? Number(st.asts) : "");
       row.push(st.asas !== "" && !isNaN(Number(st.asas)) ? Number(st.asas) : "");
+      raporRefs.push(`${XLSX.utils.encode_col(astsCol)}${rExcel}`);
+      raporRefs.push(`${XLSX.utils.encode_col(asasCol)}${rExcel}`);
+      row.push({ f: `IFERROR(AVERAGE(${raporRefs.join(",")}),"")` });
       aoa.push(row);
     });
 
@@ -2170,7 +2235,7 @@
 
     const colsWidth = [{ wch: 5 }, { wch: Math.min(42, maxNameLen + 4) }];
     for (let c = 2; c < totalCols; c++) {
-      if (avgColsSet.has(c)) colsWidth.push({ wch: 9 });
+      if (avgColsSet.has(c) || c === raporCol) colsWidth.push({ wch: 9.5 });
       else if (c === astsCol || c === asasCol) colsWidth.push({ wch: 10 });
       else colsWidth.push({ wch: 7.5 });
     }
@@ -2222,6 +2287,8 @@
             bgHex = "7C2D12";
           } else if (c === asasCol) {
             bgHex = "881337";
+          } else if (c === raporCol) {
+            bgHex = "064E3B";
           }
 
           cell.s = {
@@ -2251,13 +2318,21 @@
           const isEven = stIdx % 2 === 1;
           let bgRgb = isEven ? "F8FAFC" : "FFFFFF";
           let fontRgb = "0F172A";
-          let isBold = c === 0 || avgColsSet.has(c);
+          let isBold = c === 0 || avgColsSet.has(c) || c === raporCol;
 
           if (avgColsSet.has(c)) {
             bgRgb = "ECFDF5";
             const m = chMetas.find(item => item.avgCol === c);
             const avgVal = m && stObj ? computeChapterAvg(stObj, rec.chapters[m.idx]) : "";
             if (avgVal !== "" && Number(avgVal) < kktp) {
+              bgRgb = "FEE2E2";
+              fontRgb = "B91C1C";
+            }
+            cell.z = "0.0";
+          } else if (c === raporCol) {
+            bgRgb = "D1FAE5";
+            const raporVal = stObj ? computeNilaiRapor(stObj, rec.chapters) : "";
+            if (raporVal !== "" && Number(raporVal) < kktp) {
               bgRgb = "FEE2E2";
               fontRgb = "B91C1C";
             }
@@ -2424,9 +2499,11 @@
 
     const astsColIdx = colCursor++;
     const asasColIdx = colCursor++;
+    const raporColIdx = colCursor++;
     headRow1.push(
       { content: "NILAI\nASTS", rowSpan: 2, styles: { halign: "center", valign: "middle", fillColor: [124, 45, 18] } },
-      { content: "NILAI\nASAS", rowSpan: 2, styles: { halign: "center", valign: "middle", fillColor: [136, 19, 55] } }
+      { content: "NILAI\nASAS", rowSpan: 2, styles: { halign: "center", valign: "middle", fillColor: [136, 19, 55] } },
+      { content: "NILAI\nRAPOR", rowSpan: 2, styles: { halign: "center", valign: "middle", fillColor: [6, 78, 59] } }
     );
 
     const totalScoreCols = colCursor - 2;
@@ -2479,6 +2556,14 @@
       row.push(asasVal);
       if (asasVal !== "" && !isNaN(Number(asasVal))) {
         colSums[scIdx] += Number(asasVal);
+        colCounts[scIdx]++;
+      }
+      scIdx++;
+
+      const raporVal = computeNilaiRapor(st, rec.chapters);
+      row.push(raporVal);
+      if (raporVal !== "" && !isNaN(Number(raporVal))) {
+        colSums[scIdx] += Number(raporVal);
         colCounts[scIdx]++;
       }
       scIdx++;
@@ -2563,6 +2648,9 @@
           data.cell.styles.fillColor = [255, 247, 237];
         } else if (cIdx === asasColIdx) {
           data.cell.styles.fillColor = [255, 241, 242];
+        } else if (cIdx === raporColIdx) {
+          data.cell.styles.fillColor = [209, 250, 229];
+          data.cell.styles.fontStyle = "bold";
         }
 
         // Tandai merah jika nilai di bawah KKTP
