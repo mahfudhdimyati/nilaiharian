@@ -1,0 +1,25 @@
+{
+  "name": "Daftar Nilai Harian, ASTS & ASAS",
+  "short_name": "Nilai Harian",
+  "description": "Aplikasi input dan rekap daftar nilai harian Kurikulum Merdeka",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "logo.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
